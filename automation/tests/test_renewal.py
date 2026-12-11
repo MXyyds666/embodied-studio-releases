@@ -148,11 +148,11 @@ class CatalogRenewalTests(unittest.TestCase):
             job.run()
         return job.failure(caught.exception)
 
-    def test_due_renews_both_atomically_and_retains_all_release_fields(self):
+    def test_due_renews_catalog_and_signature_atomically_and_retains_all_release_fields(self):
         before = copy.deepcopy(self.remote.files)
         result = self.job().run()
         self.assertEqual(result["status"], "renewed")
-        self.assertEqual((self.remote.created, self.remote.advances, self.signer.calls), (1, 1, 2))
+        self.assertEqual((self.remote.created, self.remote.advances, self.signer.calls), (1, 1, 1))
         for label, (_, _, prefix) in renewal.PRODUCTS.items():
             old, new = json.loads(before[prefix + "catalog.json"]), json.loads(self.remote.files[prefix + "catalog.json"])
             self.assertEqual(new["sequence"], old["sequence"] + 1)
@@ -167,10 +167,11 @@ class CatalogRenewalTests(unittest.TestCase):
         self.assertEqual(self.job().run()["status"], "unchanged")
         self.assertEqual((self.remote.created, self.signer.calls, self.signer.preflights), (0, 0, 1))
 
-    def test_one_due_catalog_renews_both(self):
-        self.remote.files.update({key: value for key, value in fixtures(self.policy, NOW).items() if key.startswith("standalone/")})
-        self.assertEqual(self.job().run()["status"], "renewed")
-        self.assertEqual(self.signer.calls, 2)
+    def test_live_policy_allows_only_the_historical_aggregate_catalog(self):
+        self.assertEqual(set(renewal.PRODUCTS), {"main"})
+        self.assertEqual(renewal.ALLOWED_PATHS, {
+            "cloud/stable/catalog.json", "cloud/stable/catalog.sig",
+        })
 
     def test_expired_signed_catalog_can_be_renewed_but_client_rejects_expiry(self):
         self.remote.files = fixtures(self.policy, NOW - timedelta(days=9))
@@ -227,45 +228,45 @@ class CatalogRenewalTests(unittest.TestCase):
         self.assertFalse(failure["pending_preserved"])
         self.assertEqual(self.remote.created, 0)
 
-    def test_second_signer_failure_resumes_only_missing_signature(self):
-        self.signer.fail_on = 2
+    def test_signer_failure_preserves_pending_signature(self):
+        self.signer.fail_on = 1
         failure = self.fail_run(self.job(), "signing interrupted")
         self.assertTrue(failure["pending_preserved"])
         self.assertEqual(self.remote.created, 0)
         self.job().run()
-        self.assertEqual((self.remote.created, self.signer.calls), (1, 3))
+        self.assertEqual((self.remote.created, self.signer.calls), (1, 2))
 
     def test_unknown_ref_write_applied_is_read_back_without_republication(self):
         self.remote.fail_after = True
         self.fail_run(self.job(), "after mutation")
         self.job().run()
-        self.assertEqual((self.remote.created, self.remote.advances, self.signer.calls), (1, 1, 2))
+        self.assertEqual((self.remote.created, self.remote.advances, self.signer.calls), (1, 1, 1))
 
     def test_unknown_ref_write_not_applied_retries_the_same_commit(self):
         self.remote.fail_before = True
         self.fail_run(self.job(), "before mutation")
         self.job().run()
-        self.assertEqual((self.remote.created, self.remote.advances, self.signer.calls), (1, 2, 2))
+        self.assertEqual((self.remote.created, self.remote.advances, self.signer.calls), (1, 2, 1))
 
     def test_public_cache_mismatch_resumes_readback_without_resigning(self):
         self.probe_failure = True
         self.fail_run(self.job(), "cache generations")
         self.probe_failure = False
         self.job().run()
-        self.assertEqual((self.remote.created, self.remote.advances, self.signer.calls), (1, 1, 2))
+        self.assertEqual((self.remote.created, self.remote.advances, self.signer.calls), (1, 1, 1))
 
     def test_concurrent_publication_is_preserved_and_not_overwritten(self):
         self.remote.conflict = True
         self.fail_run(self.job(), "branch changed")
         self.assertEqual(self.remote.current, "concurrent")
         self.fail_run(self.job(), "another publication")
-        self.assertEqual((self.remote.created, self.signer.calls), (1, 2))
+        self.assertEqual((self.remote.created, self.signer.calls), (1, 1))
 
     def test_expired_unpublished_transaction_reserves_sequence_before_recovery(self):
         self.remote.fail_before = True
         self.fail_run(self.job(), "before mutation")
         self.job(NOW + timedelta(days=9)).run()
-        self.assertEqual((self.remote.created, self.signer.calls), (2, 4))
+        self.assertEqual((self.remote.created, self.signer.calls), (2, 2))
         self.assertEqual(json.loads(self.remote.files["cloud/stable/catalog.json"])["sequence"], 10)
         self.assertTrue((self.directory / "recovered-transactions.jsonl").exists())
 
@@ -289,7 +290,9 @@ class CatalogRenewalTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "approved"):
                 renewal.configurations(policy)
         policy = copy.deepcopy(self.policy)
-        policy["configurations"]["standalone"]["catalog_url"] = policy["configurations"]["main"]["catalog_url"]
+        policy["configurations"]["main"]["catalog_url"] = policy["configurations"]["main"]["catalog_url"].replace(
+            "/cloud/stable/", "/standalone/cloud/stable/",
+        )
         with self.assertRaisesRegex(ValueError, "unexpected public configuration"):
             renewal.configurations(policy)
 
@@ -305,7 +308,7 @@ class CatalogRenewalTests(unittest.TestCase):
 
     def test_github_rejects_files_outside_allowlist_before_any_api_mutation(self):
         remote = renewal.GitHub("unused")
-        with self.assertRaisesRegex(ValueError, "four catalog"):
+        with self.assertRaisesRegex(ValueError, "allowlisted catalog"):
             remote.create_commit("parent", "tree", {"README.md": b"changed"})
 
 

@@ -6,6 +6,18 @@
 完成这些条件和真实在线升级验收前，候选包保持 candidate 身份；发布草稿不作为稳定更新目录。
 
 
+## 公司域名更新入口
+
+- [巨禾智控伺服上位机（CiA 402）签名更新目录](https://download.juhor-ic.com/EmbodiedStudio.txt)
+- [巨禾智控上位机（MAVLink）签名更新目录](https://download.juhor-ic.com/EmbodiedStudio-Standalone.txt)
+
+2026-12-11 起，两款上位机由公司域名提供在线更新。仍使用 GitHub 目录的旧版本需先安装公司源的完整安装包。
+
+- [CiA 402 0.54.20 安装包](https://download.juhor-ic.com/EmbodiedStudio/0.54.20/EmbodiedStudioDevice-Setup-0.54.20-release-cia402-261211-080204433412-8536143-win-x64.exe)
+- [MAVLink 0.56.12 安装包](https://download.juhor-ic.com/EmbodiedStudio-Standalone/0.56.12/EmbodiedStudioStandalone-Setup-0.56.12-release-mavlink-261211-050150780937-4f10bc6-win-x64.exe)
+
+GitHub 的目录续签现只服务历史综合版 EmbodiedStudio。
+
 ## 2026-10-26 项目签名交付
 
 0.46.34 及历史 0.46.33 迁移/回退构建的固定身份见 release-metadata/。Windows 签名状态为 NotSigned；项目目录签名、安装包摘要及原生完整性检查保持必需。
@@ -39,7 +51,7 @@
 项目P256私钥留在既有Windows用户证书存储中，不上传GitHub；本机Codex及当前用户执行环境需要可运行且联网，关机或长期离线期间无法执行。恢复后同一流程可补签已过期但仍可验证签名的原目录，客户端的HTTPS、签名、过期及序号校验保持开启。运行中断会先读回远端确认，CDN传播延迟只重试读取，不重复签发或覆盖安装包。
 
 
-## GitHub托管自动续签与信任迁移（2026-10-29，当前配置）
+## GitHub托管自动续签与信任迁移（2026-10-29，历史记录）
 
 前述本机续签方案已停用，Codex任务automation-2为PAUSED。当前由[Renew signed update catalogs](https://github.com/MXyyds666/embodied-studio-releases/actions/workflows/renew-update-catalogs.yml)在GitHub托管windows-2022运行器执行，无需本机开机或Codex运行。常规调度UTC01:17/13:17（北京时间09:17/21:17），剩余有效期≤96小时续签168小时；未到阈值仅检查，不重复签发。
 

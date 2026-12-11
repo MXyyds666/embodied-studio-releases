@@ -97,7 +97,7 @@ class PublicationTests(fixtures.CatalogRenewalTests):
             resumed = self.job()
             renewal.prepare_publication(resumed, "fixture")
             self.assertEqual(resumed.run()["status"], "unchanged")
-        self.assertEqual((self.remote.created, self.signer.calls), (1, 2))
+        self.assertEqual((self.remote.created, self.signer.calls), (1, 1))
         self.assertEqual(json.loads(self.remote.files["cloud/stable/catalog.json"])["releases"][0]["release_notes"], "Approved migration release note")
 
     def test_cloud_key_cannot_authorize_new_release_entries(self):

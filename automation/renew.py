@@ -1,8 +1,7 @@
-"""Renew both signed public catalogs without changing any release identity.
+"""Renew the signed catalog for the historical EmbodiedStudio aggregate product.
 
-Run on the Windows signing host. Private keys stay in CurrentUser/My; only
-only the selected profile's allowlisted catalog blobs may be published. A durable pending transaction
-allows readback before retrying an interrupted GitHub ref update.
+Only the allowlisted catalog and signature can change. The pending transaction
+preserves readback and recovery when a GitHub ref update is interrupted.
 """
 
 from __future__ import annotations
@@ -33,30 +32,9 @@ BRANCH = "main"
 ACCOUNT = "MXyyds666"
 PRODUCTS = {
     "main": ("EmbodiedStudio", "78DB81B8-4578-4A6F-B825-3E7404D9A2F6", "cloud/stable/"),
-    "standalone": ("EmbodiedStudioStandalone", "668EE63C-F2FF-4D43-B792-4D269D10186B", "standalone/cloud/stable/"),
 }
 ALLOWED_PATHS = frozenset(prefix + suffix for _, _, prefix in PRODUCTS.values()
                           for suffix in ("catalog.json", "catalog.sig"))
-
-_LEGACY_PRODUCTS = dict(PRODUCTS)
-_DEVICE_PRODUCTS = {
-    "device": ("EmbodiedStudioDevice", "6AF5A21A-178A-4A58-BEBC-6384A7D3945D", "stable/"),
-}
-
-
-def select_profile(profile):
-    """Select one reviewed scope once at CLI startup, before creating a job."""
-    global BRANCH, PRODUCTS, ALLOWED_PATHS
-    if profile == "legacy":
-        BRANCH, PRODUCTS = "main", dict(_LEGACY_PRODUCTS)
-    elif profile == "device":
-        BRANCH, PRODUCTS = "device-catalog", dict(_DEVICE_PRODUCTS)
-    else:
-        raise ValueError("unknown catalog profile")
-    ALLOWED_PATHS = frozenset(prefix + suffix for _, _, prefix in PRODUCTS.values()
-                              for suffix in ("catalog.json", "catalog.sig"))
-
-
 
 def digest(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
@@ -209,7 +187,7 @@ class GitHub:
 
     def create_commit(self, parent, base_tree, files):
         if set(files) != ALLOWED_PATHS:
-            raise ValueError("only the four catalog paths may be committed" if BRANCH == "main" else "only the device catalog paths may be committed")
+            raise ValueError("only the allowlisted catalog paths may be committed")
         elements = []
         for path, raw in files.items():
             blob = self.api(self.endpoint("git/blobs"), "POST",
@@ -218,8 +196,7 @@ class GitHub:
                 raise ValueError("created blob digest mismatch")
             elements.append(dict(path=path, mode="100644", type="blob", sha=blob["sha"]))
         tree = self.api(self.endpoint("git/trees"), "POST", {"base_tree": base_tree, "tree": elements})
-        message = ("chore(updates): renew signed main and standalone catalogs"
-                   if BRANCH == "main" else "chore(updates): renew signed device catalog")
+        message = "chore(updates): renew signed aggregate catalog"
         commit = self.api(self.endpoint("git/commits"), "POST", {
             "message": message, "tree": tree["sha"], "parents": [parent]})["sha"]
         changes = self.api(self.endpoint(f"compare/{parent}...{commit}"))
@@ -500,15 +477,12 @@ def prepare_publication(job, publication):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--profile", choices=("legacy", "device"), default="legacy")
     parser.add_argument("--mode", choices=("renew", "validate", "publish"), default="renew")
     parser.add_argument("--publication", default="")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--state-directory", type=Path, required=True)
     arguments = parser.parse_args()
-    select_profile(arguments.profile)
-    policy_name = "catalog_renewal.json" if arguments.profile == "legacy" else "device_catalog_renewal.json"
-    policy = strict_json((ROOT / "automation" / policy_name).read_bytes())
+    policy = strict_json((ROOT / "automation/catalog_renewal.json").read_bytes())
     configurations(policy)
     directory = arguments.state_directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
